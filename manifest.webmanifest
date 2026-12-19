@@ -1,0 +1,17 @@
+{
+  "name": "관찰일지",
+  "short_name": "관찰일지",
+  "description": "지나가다 바로 남기는 담임 관찰 기록. 기록은 이 휴대폰 안에만 저장합니다.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3efe9",
+  "theme_color": "#f3efe9",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

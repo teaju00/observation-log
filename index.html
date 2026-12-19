@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3efe9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#2a2521" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="관찰일지">
+<title>관찰일지</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+
+<!-- 처음: 명단 넣기 -->
+<main id="setup" class="app" hidden>
+  <header class="bar"><h1>관찰일지</h1></header>
+  <div class="page">
+    <h2 class="page-title">학생 명단 넣기</h2>
+    <p class="note">한 줄에 한 명씩 '번호 이름'으로 붙여 넣으세요. 명단은 이 휴대폰 안에만 저장되고 어디로도 보내지 않습니다.</p>
+    <label class="field-label" for="setupText">명단</label>
+    <textarea id="setupText" class="text tall" placeholder="1 김민준&#10;2 이서윤&#10;3 박도윤" autocomplete="off" spellcheck="false"></textarea>
+    <p class="who-line" id="setupInfo" aria-live="polite"></p>
+    <button class="primary" id="setupSave" disabled>이 명단으로 시작</button>
+  </div>
+</main>
+
+<!-- 첫 화면: 명단(대화 목록) -->
+<main id="home" class="app" hidden>
+  <header class="bar">
+    <h1>관찰일지</h1><span class="today" id="today"></span>
+    <button class="link" data-open="week">이번 주</button>
+    <button class="link" data-open="settings">설정</button>
+  </header>
+  <div class="search-row">
+    <label class="sr" for="search">학생 찾기</label>
+    <input id="search" class="input" type="search" placeholder="번호나 이름으로 찾기" autocomplete="off" enterkeyhint="go">
+  </div>
+  <ul class="chat-list" id="list"></ul>
+</main>
+
+<!-- 학생 방 -->
+<main id="room" class="app" hidden>
+  <header class="bar">
+    <button class="link" id="back" aria-label="명단으로 돌아가기">&lsaquo; 명단</button>
+    <div class="room-title"><h1 id="roomTitle"></h1><span class="counts" id="roomCounts"></span></div>
+  </header>
+  <div class="feed" id="feed" aria-live="polite"></div>
+  <div class="composer">
+    <div class="chips" id="chips"></div>
+    <label class="sr" for="text">기록</label>
+    <textarea id="text" class="text" rows="2" placeholder="본 것 · 들은 말 · 내가 한 것"></textarea>
+    <div class="actions" id="saveRow">
+      <button class="save" data-kind="good"><b>좋음</b><small>저장</small></button>
+      <button class="save" data-kind="plain"><b>그냥</b><small>저장</small></button>
+      <button class="save" data-kind="warn"><b>지적</b><small>저장</small></button>
+    </div>
+  </div>
+</main>
+
+<!-- 함께 쓸 학생 -->
+<dialog class="sheet" id="pick" aria-labelledby="pickTitle">
+  <div class="sheet-head"><h2 id="pickTitle">함께 쓸 학생</h2><button class="link" id="pickDone">다 골랐음</button></div>
+  <div class="sheet-body">
+    <p class="legend"><span class="dot"></span>이번 주 지적만 있음<span class="dot ok"></span>좋음 · 그냥 있음</p>
+    <div class="grid5" id="pickGrid"></div>
+  </div>
+</dialog>
+
+<!-- 기록 고치기 -->
+<dialog class="sheet" id="edit" aria-labelledby="editTitle">
+  <div class="sheet-head"><h2 id="editTitle">기록 고치기</h2><button class="link" data-close>닫기</button></div>
+  <div class="sheet-body">
+    <p class="note" id="editMeta"></p>
+    <label class="field-label" for="editText">기록</label>
+    <textarea id="editText" class="text" rows="4"></textarea>
+    <div class="field-label" id="editKindLabel">종류</div>
+    <div class="seg3" role="radiogroup" aria-labelledby="editKindLabel" id="editKind">
+      <button role="radio" data-k="good">좋음</button>
+      <button role="radio" data-k="plain">그냥</button>
+      <button role="radio" data-k="warn">지적</button>
+    </div>
+    <button class="primary" id="editSave">고친 대로 저장</button>
+    <button class="danger-link" id="editDelete">이 기록 지우기</button>
+  </div>
+</dialog>
+
+<!-- 이번 주 -->
+<dialog class="sheet" id="week" aria-labelledby="weekTitle">
+  <div class="sheet-head"><h2 id="weekTitle">이번 주</h2><button class="link" data-close>닫기</button></div>
+  <div class="sheet-body" id="weekBody"></div>
+</dialog>
+
+<!-- 설정 -->
+<dialog class="sheet" id="settings" aria-labelledby="settingsTitle">
+  <div class="sheet-head"><h2 id="settingsTitle">설정</h2><button class="link" data-close>닫기</button></div>
+  <div class="sheet-body">
+    <h3 class="section-title">명단 고치기</h3>
+    <p class="note">번호가 같으면 기록은 그대로 이어집니다. 전학 간 학생 줄을 지워도 그 학생 기록은 남습니다.</p>
+    <label class="sr" for="rosterText">명단</label>
+    <textarea id="rosterText" class="text tall" autocomplete="off" spellcheck="false"></textarea>
+    <p class="who-line" id="rosterInfo" aria-live="polite"></p>
+    <button class="primary" id="rosterSave">명단 저장</button>
+
+    <h3 class="section-title">저장 위치</h3>
+    <p class="note" id="storageNote">기록은 이 휴대폰의 브라우저 안에만 있습니다. 브라우저 데이터를 지우거나 앱을 지우면 함께 사라집니다.</p>
+
+    <h3 class="section-title">학년이 끝날 때</h3>
+    <button class="danger" id="wipe">명단과 기록 전체 지우기</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastText"></span><button class="toast-btn" id="toastUndo" hidden>되돌리기</button></div>
+
+</body>
+</html>

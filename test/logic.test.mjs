@@ -1,0 +1,89 @@
+// node --test test/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseRoster, weekStart, homeSections, searchRoster, makeRecord,
+  warnByHour, validData, countKinds, recordsOf, rosterText,
+} from '../js/logic.js';
+
+const at = (y, m, d, h = 9, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
+const SUN = at(2026, 12, 20, 12); // 일요일
+const rec = (no, kind, t, id = String(Math.random())) => ({ id, at: t, edited: null, nos: Array.isArray(no) ? no : [no], text: 'x', kind });
+
+test('명단: 여러 모양의 줄을 읽고 번호순으로 정렬', () => {
+  const { roster, bad } = parseRoster('2\t이서윤\n1 김민준\n3. 박도윤\n4번 최서연\n5, 정 하준\n\n');
+  assert.deepEqual(roster.map(s => s.no), [1, 2, 3, 4, 5]);
+  assert.equal(roster[4].name, '정 하준');
+  assert.equal(bad.length, 0);
+});
+
+test('명단: 번호 없는 줄과 겹친 번호는 알려 줌', () => {
+  const { roster, bad } = parseRoster('1 김민준\n김없음\n1 또김');
+  assert.equal(roster.length, 1);
+  assert.equal(bad.length, 2);
+  assert.match(bad[1].why, /두 번/);
+});
+
+test('명단: 글로 되돌리면 다시 같은 명단', () => {
+  const { roster } = parseRoster('1 김민준\n2 이서윤');
+  assert.deepEqual(parseRoster(rosterText(roster)).roster, roster);
+});
+
+test('주 시작은 월요일 0시, 일요일도 같은 주', () => {
+  assert.equal(weekStart(SUN), at(2026, 12, 14, 0));
+  assert.equal(weekStart(at(2026, 12, 14, 0, 1)), at(2026, 12, 14, 0));
+});
+
+test('첫 화면: 좋음 · 그냥 없는 학생이 위, 지적만 있는 학생이 맨 앞', () => {
+  const roster = [1, 2, 3, 4].map(no => ({ no, name: 'n' + no }));
+  const records = [
+    rec(2, 'good', at(2026, 12, 15)),
+    rec(3, 'warn', at(2026, 12, 16)),
+    rec(4, 'good', at(2026, 12, 9)), // 지난주라 세지 않음
+  ];
+  const { waiting, done } = homeSections(roster, records, SUN);
+  assert.deepEqual(waiting.map(s => s.no), [3, 1, 4]);
+  assert.equal(waiting[0].flag, true);
+  assert.deepEqual(done.map(s => s.no), [2]);
+});
+
+test('첫 화면: 여러 명 기록은 각 학생 모두에게 셈', () => {
+  const roster = [1, 2].map(no => ({ no, name: 'n' + no }));
+  const { done } = homeSections(roster, [rec([1, 2], 'plain', at(2026, 12, 17))], SUN);
+  assert.equal(done.length, 2);
+});
+
+test('찾기: 숫자는 번호 앞자리, 글자는 이름', () => {
+  const roster = [1, 2, 12, 21].map(no => ({ no, name: no === 21 ? '홍은우' : '김' + no }));
+  assert.deepEqual(searchRoster(roster, '1').map(s => s.no), [1, 12]);
+  assert.deepEqual(searchRoster(roster, '은우').map(s => s.no), [21]);
+  assert.equal(searchRoster(roster, '  ').length, 4);
+});
+
+test('기록 만들기: 빈 글 · 학생 없음 · 이상한 종류는 거절, 학생 번호 겹침은 하나로', () => {
+  assert.throws(() => makeRecord({ nos: [1], text: '  ', kind: 'good' }));
+  assert.throws(() => makeRecord({ nos: [], text: 'a', kind: 'good' }));
+  assert.throws(() => makeRecord({ nos: [1], text: 'a', kind: 'bad' }));
+  const r = makeRecord({ nos: [3, 3, 5], text: ' 인사함 ', kind: 'good', now: 5, id: 'a' });
+  assert.deepEqual(r, { id: 'a', at: 5, edited: null, nos: [3, 5], text: '인사함', kind: 'good' });
+});
+
+test('시간대: 지적만 시간별로 세고 범위 밖은 따로', () => {
+  const rs = [rec(1, 'warn', at(2026, 12, 15, 9)), rec(1, 'warn', at(2026, 12, 15, 9, 30)), rec(1, 'good', at(2026, 12, 15, 9)), rec(1, 'warn', at(2026, 12, 15, 20))];
+  const { hours, counts, outside } = warnByHour(rs);
+  assert.equal(counts[hours.indexOf(9)], 2);
+  assert.equal(outside, 1);
+});
+
+test('개수와 학생별 기록', () => {
+  const rs = [rec(1, 'warn', 2), rec([1, 2], 'good', 1), rec(2, 'plain', 3)];
+  assert.deepEqual(countKinds(rs), { good: 1, plain: 1, warn: 1 });
+  assert.deepEqual(recordsOf(rs, 1).map(r => r.at), [1, 2]);
+});
+
+test('저장 형식 확인', () => {
+  assert.equal(validData({ roster: [{ no: 1, name: 'a' }], records: [rec(1, 'good', 1, 'x')] }), true);
+  assert.equal(validData({ roster: [{ no: '1', name: 'a' }], records: [] }), false);
+  assert.equal(validData({ roster: [], records: [{ id: 'x', at: 1, nos: [1], text: 'a', kind: 'meh' }] }), false);
+  assert.equal(validData(null), false);
+});

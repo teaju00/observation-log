@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseRoster, weekStart, homeSections, searchRoster, makeRecord,
-  warnByHour, validData, countKinds, recordsOf, rosterText,
+  warnByHour, validData, countKinds, recordsOf, rosterText, sanitizeData, rosterChanges,
 } from '../js/logic.js';
 
 const at = (y, m, d, h = 9, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
@@ -86,4 +86,34 @@ test('저장 형식 확인', () => {
   assert.equal(validData({ roster: [{ no: '1', name: 'a' }], records: [] }), false);
   assert.equal(validData({ roster: [], records: [{ id: 'x', at: 1, nos: [1], text: 'a', kind: 'meh' }] }), false);
   assert.equal(validData(null), false);
+});
+
+test('명단: 학번(4~5자리)은 끝 두 자리를 번호로, 따로 알려 줌', () => {
+  const { roster, bad, fromId } = parseRoster('30215\t김민준\n30216 이서윤\n3101 박도윤');
+  assert.deepEqual(roster.map(s => [s.no, s.name]), [[1, '박도윤'], [15, '김민준'], [16, '이서윤']]);
+  assert.equal(bad.length, 0);
+  assert.equal(fromId, 3);
+});
+
+test('명단: 표에서 복사한 줄은 이름 칸만 쓰고 뒤 칸은 버림', () => {
+  const { roster } = parseRoster('1\t박도윤\t남\n2\t30202\t이서윤\t여');
+  assert.deepEqual(roster.map(s => [s.no, s.name]), [[1, '박도윤'], [2, '이서윤']]);
+});
+
+test('읽기: 형식이 틀린 기록만 빼고 나머지는 살림', () => {
+  const good = rec(1, 'good', SUN, 'a');
+  const d = { version: 1, roster: [{ no: 1, name: '김' }, { no: 'x' }], records: [good, { id: 'b', kind: 'new' }] };
+  const { data, dropped } = sanitizeData(d);
+  assert.deepEqual(data.records, [good]);
+  assert.deepEqual(data.roster, [{ no: 1, name: '김' }]);
+  assert.equal(dropped, 2);
+  assert.equal(sanitizeData(null).data, null);
+  assert.equal(sanitizeData({ roster: 1 }).data, null);
+});
+
+test('명단 바꾸기: 같은 번호에 이름이 바뀌고 기록이 있으면 알려 줌', () => {
+  const old = [{ no: 1, name: '김민준' }, { no: 2, name: '이서윤' }, { no: 3, name: '박도윤' }];
+  const neu = [{ no: 1, name: '김민준' }, { no: 2, name: '김하늘' }, { no: 3, name: '이서윤' }];
+  const recs = [rec(2, 'warn', SUN), rec(2, 'good', SUN), rec(1, 'good', SUN)];
+  assert.deepEqual(rosterChanges(old, neu, recs), [{ no: 2, from: '이서윤', to: '김하늘', count: 2 }]);
 });

@@ -1,44 +1,53 @@
 // 관찰일지: 화면. 계산은 logic.js, 저장은 store.js
 import {
-  KIND, parseRoster, rosterText, homeSections, searchRoster, recordsOf, lastOf, countKinds,
+  KIND, parseRoster, rosterText, rosterChanges, homeSections, searchRoster, recordsOf, lastOf, countKinds,
   inWeek, weekStart, warnByHour, makeRecord, fmtDay, fmtTime, sameDay,
 } from './logic.js';
-import { load, save, wipe, askPersist } from './store.js';
+import { load, save, wipe, askPersist, notice, loadDrafts, saveDrafts } from './store.js';
 
 let data = load();
 let room = null;      // 열린 학생 방 번호
 let extra = [];       // 방 주인 말고 함께 쓸 학생
 let editing = null;   // 고치는 기록 id
 let editKind = null;
+let drafts = loadDrafts(); // 저장하기 전 적던 글(방 번호별)
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const byNo = no => data.roster.find(s => s.no === no) ?? { no, name: '(명단에 없음)' };
 const nameHtml = no => `<span class="no">${no}</span>${esc(byNo(no).name)}`;
 
+// 저장에 실패하면 false. 부르는 쪽은 성공 알림을 띄우지 않고 바꾼 것을 되돌린다
 function persist() {
-  if (!save(data)) toast('저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.', { err: true, ms: 5000 });
+  if (save(data)) return true;
+  toast('저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.', { err: true, ms: 6000 });
+  return false;
 }
 
 /* ── 알림 ─────────────────────────────────────────── */
+// 알림은 popover 로 띄워, 열린 판(dialog)보다 위에 보이게 한다
 let toastTimer = null, undoFn = null;
+const toastEl = $('#toast');
+function hideToast() {
+  if (toastEl.hidePopover) { try { toastEl.hidePopover(); } catch { /* 이미 닫힘 */ } }
+  toastEl.hidden = true; undoFn = null;
+}
 function toast(msg, { err = false, undo = null, ms = 2400 } = {}) {
   $('#toastText').textContent = msg;
-  $('#toast').classList.toggle('err', err);
+  toastEl.classList.toggle('err', err);
   undoFn = undo; $('#toastUndo').hidden = !undo;
-  $('#toast').hidden = false;
+  toastEl.hidden = false;
+  if (toastEl.showPopover) { try { toastEl.hidePopover(); } catch { /* 닫혀 있음 */ } toastEl.showPopover(); }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('#toast').hidden = true; undoFn = null; }, undo ? 6000 : ms);
+  toastTimer = setTimeout(hideToast, undo ? 6000 : ms);
 }
-$('#toastUndo').addEventListener('click', () => {
-  const f = undoFn; $('#toast').hidden = true; undoFn = null; if (f) f();
-});
+$('#toastUndo').addEventListener('click', () => { const f = undoFn; hideToast(); if (f) f(); });
 
 /* ── 화면 고르기(주소 #/번호 = 학생 방) ───────────── */
 function route() {
   const m = location.hash.match(/^#\/(\d+)$/);
   const next = m ? Number(m[1]) : null;
-  if (next !== room) { room = next; extra = []; $('#text').value = ''; fitText(); }
+  if (next !== room) { keepDraft(); room = next; extra = []; $('#text').value = drafts[room] ?? ''; fitText(); }
   render();
 }
 function show(id) { ['setup', 'home', 'room'].forEach(k => { $('#' + k).hidden = k !== id; }); }
@@ -51,9 +60,9 @@ window.addEventListener('hashchange', route);
 
 /* ── 처음: 명단 넣기 ─────────────────────────────── */
 function rosterInfo(text, el) {
-  const { roster, bad } = parseRoster(text);
+  const { roster, bad, fromId } = parseRoster(text);
   el.innerHTML = !text.trim() ? '' :
-    `${roster.length}명 읽음` + (bad.length ? ` <span class="bad">· 못 읽은 줄 ${bad.length}개: ${bad.slice(0, 3).map(b => `${b.line}번째 줄(${esc(b.why)})`).join(', ')}</span>` : '');
+    `${roster.length}명 읽음` + (fromId ? ` · 학번으로 보이는 ${fromId}줄은 끝 두 자리를 번호로 씀` : '') + (bad.length ? ` <span class="bad">· 못 읽은 줄 ${bad.length}개: ${bad.slice(0, 3).map(b => `${b.line}번째 줄(${esc(b.why)})`).join(', ')}</span>` : '');
   return { roster, bad };
 }
 $('#setupText').addEventListener('input', e => {
@@ -63,7 +72,9 @@ $('#setupText').addEventListener('input', e => {
 $('#setupSave').addEventListener('click', () => {
   const { roster, bad } = parseRoster($('#setupText').value);
   if (!roster.length || bad.length) return;
-  data.roster = roster; persist(); askPersist(); render();
+  data.roster = roster;
+  if (!persist()) { data.roster = []; return; }
+  askPersist(); render();
 });
 
 /* ── 첫 화면: 명단 ───────────────────────────────── */
@@ -74,7 +85,7 @@ function rowHtml(s, flag) {
     <span class="avatar${flag ? ' flag' : ''}" aria-hidden="true">${s.no}</span>
     <span class="row-main"><span class="row-name"><span class="sr">${s.no}번 </span>${esc(s.name)}</span>
       <span class="row-last">${last ? esc(last.text) : '아직 기록 없음'}</span></span>
-    <span class="row-side">${flag ? '<span class="row-flag">지적만</span>' : ''}${last ? `<span>${when}</span><span class="kind ${last.kind}">${KIND[last.kind]}</span>` : ''}</span>
+    <span class="row-side">${drafts[s.no] ? '<span class="row-draft">적던 글</span>' : ''}${flag ? '<span class="row-flag">지적만</span>' : ''}${last ? `<span>${when}</span><span class="kind ${last.kind}">${KIND[last.kind]}</span>` : ''}</span>
   </button></li>`;
 }
 function renderHome() {
@@ -93,12 +104,17 @@ function renderHome() {
 }
 $('#search').addEventListener('input', renderHome);
 $('#search').addEventListener('keydown', e => {
-  if (e.key !== 'Enter') return;
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
   const hits = searchRoster(data.roster, e.target.value);
   if (hits.length === 1) { e.preventDefault(); openRoom(hits[0].no); }
 });
 $('#list').addEventListener('click', e => { const b = e.target.closest('[data-room]'); if (b) openRoom(Number(b.dataset.room)); });
-function openRoom(no) { $('#search').value = ''; location.hash = '#/' + no; }
+// 명단에서 방으로는 새 기록을 쌓고(휴대폰 뒤로 가기로 명단 복귀), 방에서 방으로는 지금 기록을 바꾼다
+function openRoom(no) {
+  $('#search').value = '';
+  if (room == null) { location.hash = '#/' + no; return; }
+  history.replaceState(history.state, '', '#/' + no); route();
+}
 
 /* ── 학생 방 ─────────────────────────────────────── */
 function renderRoom() {
@@ -130,7 +146,8 @@ function renderChips() {
     '<button class="mini" id="addWith">+ 함께 쓸 학생</button>';
 }
 $('#back').addEventListener('click', () => {
-  if (history.state?.fromHome) history.back(); else location.hash = '';
+  if (history.state?.fromHome) history.back();
+  else { history.replaceState(null, '', location.pathname + location.search); route(); }
 });
 $('#feed').addEventListener('click', e => {
   const who = e.target.closest('[data-room]'); if (who) { openRoom(Number(who.dataset.room)); return; }
@@ -143,14 +160,32 @@ $('#chips').addEventListener('click', e => {
 });
 const text = $('#text');
 function fitText() { text.rows = 2; text.rows = Math.min(6, Math.max(2, Math.ceil(text.scrollHeight / 26))); }
-text.addEventListener('input', fitText);
+function keepDraft() {
+  if (room == null) return;
+  if (text.value.trim()) drafts[room] = text.value; else delete drafts[room];
+  saveDrafts(drafts);
+}
+text.addEventListener('input', () => { fitText(); keepDraft(); });
+
+// 아이폰은 키보드가 올라와도 화면 높이를 줄이지 않는다. 그때는 저장 단추를 입력칸 위로 올린다
+const vv = window.visualViewport;
+function kbCheck() {
+  const on = !!vv && document.activeElement === text && vv.height < window.innerHeight - 120;
+  document.body.classList.toggle('kb', on);
+}
+vv?.addEventListener('resize', kbCheck);
+text.addEventListener('focus', () => setTimeout(kbCheck, 350));
+text.addEventListener('blur', () => setTimeout(kbCheck, 350));
+// 저장 단추를 눌러도 입력칸 초점이 그대로 있게 해서, 누르는 순간 단추가 움직이지 않게 한다
+$('#saveRow').addEventListener('mousedown', e => { if (e.target.closest('.save')) e.preventDefault(); });
 $('#saveRow').addEventListener('click', e => {
   const b = e.target.closest('.save'); if (!b) return;
   if (!text.value.trim()) { toast('기록을 적어 주세요', { err: true }); text.focus(); return; }
   const r = makeRecord({ nos: [room, ...extra], text: text.value, kind: b.dataset.kind });
-  data.records.push(r); persist();
+  data.records.push(r);
+  if (!persist()) { data.records.pop(); return; }
   const who = r.nos.map(n => byNo(n).name).join(', ');
-  text.value = ''; extra = []; fitText(); renderRoom();
+  text.value = ''; extra = []; keepDraft(); fitText(); renderRoom();
   toast(`${who} · ${KIND[r.kind]} 저장`);
 });
 
@@ -188,14 +223,20 @@ $('#editSave').addEventListener('click', () => {
   const r = data.records.find(x => x.id === editing); const v = $('#editText').value.trim();
   if (!r) return;
   if (!v) { toast('기록이 비어 있습니다. 지우려면 아래 단추를 누르세요.', { err: true }); return; }
-  r.text = v; r.kind = editKind; r.edited = Date.now(); persist();
+  const before = { text: r.text, kind: r.kind, edited: r.edited };
+  r.text = v; r.kind = editKind; r.edited = Date.now();
+  if (!persist()) { Object.assign(r, before); return; }
   $('#edit').close(); render(); toast('고쳤습니다');
 });
 $('#editDelete').addEventListener('click', () => {
   const i = data.records.findIndex(x => x.id === editing); if (i < 0) return;
-  const [gone] = data.records.splice(i, 1); persist();
+  const [gone] = data.records.splice(i, 1);
+  if (!persist()) { data.records.splice(i, 0, gone); return; }
   $('#edit').close(); render();
-  toast('지웠습니다', { undo: () => { data.records.splice(i, 0, gone); persist(); render(); } });
+  toast('지웠습니다', { undo: () => {
+    data.records.splice(Math.min(i, data.records.length), 0, gone);
+    if (persist()) { render(); toast('되돌렸습니다'); } else data.records.splice(data.records.indexOf(gone), 1);
+  } });
 });
 
 /* ── 이번 주 ─────────────────────────────────────── */
@@ -231,13 +272,21 @@ $('#rosterSave').addEventListener('click', () => {
   const { roster, bad } = parseRoster($('#rosterText').value);
   if (!roster.length) { toast('명단이 비어 있습니다', { err: true }); return; }
   if (bad.length) { toast('못 읽은 줄을 먼저 고쳐 주세요', { err: true }); return; }
-  data.roster = roster; persist(); $('#settings').close(); render(); toast(`명단 ${roster.length}명 저장`);
+  const changed = rosterChanges(data.roster, roster, data.records);
+  if (changed.length && !confirm('번호는 같은데 이름이 바뀐 학생이 있습니다. 지난 기록은 번호를 따라 새 이름에 붙습니다.\n\n'
+    + changed.slice(0, 6).map(c => `${c.no}번: ${c.from} → ${c.to} (기록 ${c.count}개)`).join('\n')
+    + (changed.length > 6 ? `\n외 ${changed.length - 6}명` : '') + '\n\n이대로 저장할까요?')) return;
+  const before = data.roster;
+  data.roster = roster;
+  if (!persist()) { data.roster = before; return; }
+  $('#settings').close(); render(); toast(`명단 ${roster.length}명 저장`);
 });
 $('#wipe').addEventListener('click', () => {
   const n = data.records.length;
   if (!confirm(`명단 ${data.roster.length}명과 기록 ${n}개를 모두 지웁니다. 되돌릴 수 없습니다. 계속할까요?`)) return;
   if (!confirm('정말 지울까요? 한 번 더 확인합니다.')) return;
-  wipe(); data = load(); $('#settings').close(); location.hash = ''; render(); toast('모두 지웠습니다');
+  wipe(); data = load(); drafts = {}; $('#settings').close();
+  history.replaceState(null, '', location.pathname + location.search); route(); toast('모두 지웠습니다');
 });
 
 /* ── 공용: 판 열고 닫기 ──────────────────────────── */
@@ -256,7 +305,7 @@ window.addEventListener('hashchange', e => {
 });
 
 // 다른 탭 · 앱 창에서 바꾼 내용 반영
-window.addEventListener('storage', () => { data = load(); render(); });
+window.addEventListener('storage', () => { data = load(); drafts = loadDrafts(); render(); });
 // 날이 바뀐 뒤 다시 열었을 때 '이번 주' 다시 계산
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
@@ -265,3 +314,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 }
 
 route();
+if (notice) toast(notice, { err: true, ms: 9000 });

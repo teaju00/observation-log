@@ -4,24 +4,46 @@ export const KINDS = Object.keys(KIND);
 export const DAY = ['일', '월', '화', '수', '목', '금', '토'];
 const DAY_MS = 864e5;
 
-// 명단 붙여넣기: 한 줄에 '번호 이름'. 탭 · 쉼표 · 마침표 · 여러 칸 띄움 모두 받음
+// 명단 붙여넣기: 한 줄에 '번호 이름'. 탭 · 쉼표 · 마침표 · 여러 칸 띄움 모두 받음.
+// 표에서 복사한 줄(탭으로 나뉨)은 번호 칸과 이름 칸만 쓰고, 학번(4~5자리)은 끝 두 자리를 번호로 쓴다
 export function parseRoster(text) {
   const roster = [], bad = [];
   const seen = new Set();
+  let fromId = 0;
   String(text).split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trim();
     if (!line) return;
-    const m = line.match(/^(\d{1,3})\s*(?:번)?[\s,.\t)]*\s*(.+)$/);
-    if (!m) { bad.push({ line: i + 1, text: line, why: '번호와 이름을 찾지 못함' }); return; }
-    const no = Number(m[1]);
-    const name = m[2].trim().replace(/\s+/g, ' ');
+    let numText, name;
+    const cells = line.split('\t').map(c => c.trim()).filter(Boolean);
+    if (cells.length >= 2 && /^\d+(?:번)?\.?$/.test(cells[0])) {
+      numText = cells[0].replace(/\D/g, '');
+      name = cells.slice(1).find(c => !/^\d+$/.test(c));
+    } else {
+      const m = line.match(/^(\d+)(?!\d)\s*(?:번)?[\s,.)]*\s*(.+)$/);
+      if (m) { numText = m[1]; name = m[2]; }
+    }
+    if (!numText || !name) { bad.push({ line: i + 1, text: line, why: '번호와 이름을 찾지 못함' }); return; }
+    if (numText.length > 5) { bad.push({ line: i + 1, text: line, why: '번호가 너무 김' }); return; }
+    if (numText.length >= 4) { numText = numText.slice(-2); fromId += 1; }
+    const no = Number(numText);
+    name = name.trim().replace(/\s+/g, ' ');
     if (no < 1) { bad.push({ line: i + 1, text: line, why: '번호는 1부터' }); return; }
     if (seen.has(no)) { bad.push({ line: i + 1, text: line, why: `${no}번이 두 번 나옴` }); return; }
     seen.add(no);
     roster.push({ no, name });
   });
   roster.sort((a, b) => a.no - b.no);
-  return { roster, bad };
+  return { roster, bad, fromId };
+}
+
+// 명단을 바꿀 때: 같은 번호에 다른 이름이 들어오고 그 번호에 기록이 있으면 알려 준다
+// (기록은 번호로 학생을 가리키므로, 그대로 두면 지난 기록이 새 이름에 붙는다)
+export function rosterChanges(oldRoster, newRoster, records) {
+  const before = new Map(oldRoster.map(s => [s.no, s.name]));
+  return newRoster
+    .filter(s => before.has(s.no) && before.get(s.no) !== s.name)
+    .map(s => ({ no: s.no, from: before.get(s.no), to: s.name, count: records.filter(r => r.nos.includes(s.no)).length }))
+    .filter(c => c.count > 0);
 }
 
 export function rosterText(roster) {
@@ -108,11 +130,20 @@ export function fmtTime(t) { const d = new Date(t); return `${pad(d.getHours())}
 export function sameDay(a, b) { return new Date(a).toDateString() === new Date(b).toDateString(); }
 
 // 저장 파일 형식 확인. 상담일지가 나중에 같은 형식을 불러온다
+const okStudent = s => !!s && Number.isInteger(s.no) && typeof s.name === 'string';
+const okRecord = r => !!r && typeof r.id === 'string' && Number.isFinite(r.at) && Array.isArray(r.nos)
+  && r.nos.length > 0 && r.nos.every(Number.isInteger) && typeof r.text === 'string' && KINDS.includes(r.kind);
+
 export function validData(d) {
   if (!d || typeof d !== 'object') return false;
   if (!Array.isArray(d.roster) || !Array.isArray(d.records)) return false;
-  const okStudent = s => Number.isInteger(s.no) && typeof s.name === 'string';
-  const okRecord = r => typeof r.id === 'string' && Number.isFinite(r.at) && Array.isArray(r.nos)
-    && r.nos.every(Number.isInteger) && typeof r.text === 'string' && KINDS.includes(r.kind);
   return d.roster.every(okStudent) && d.records.every(okRecord);
+}
+
+// 읽을 때: 틀린 줄만 빼고 나머지는 살린다. 뼈대부터 틀리면 data 는 null
+export function sanitizeData(d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.roster) || !Array.isArray(d.records)) return { data: null, dropped: 0 };
+  const roster = d.roster.filter(okStudent), records = d.records.filter(okRecord);
+  const dropped = (d.roster.length - roster.length) + (d.records.length - records.length);
+  return { data: { ...d, version: 1, roster, records }, dropped };
 }

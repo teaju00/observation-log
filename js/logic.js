@@ -1,5 +1,5 @@
 // 관찰일지: 화면과 상관없는 계산만 모은 곳. 시험은 test/logic.test.mjs
-export const KIND = { good: '좋음', plain: '그냥', warn: '지적' };
+export const KIND = { good: '강점', plain: '일상', warn: '지도' };
 export const KINDS = Object.keys(KIND);
 export const DAY = ['일', '월', '화', '수', '목', '금', '토'];
 const DAY_MS = 864e5;
@@ -79,7 +79,7 @@ export function countKinds(records) {
   return c;
 }
 
-// 첫 화면 명단 순서: 이번 주 좋음 · 그냥이 없는 학생(지적만 있는 학생이 먼저, 그다음 번호순),
+// 첫 화면 명단 순서: 이번 주 강점 · 일상이 없는 학생(지도만 있는 학생이 먼저, 그다음 번호순),
 // 그 아래 나머지(최근 기록 순)
 export function homeSections(roster, records, now = Date.now()) {
   const wk = inWeek(records, now);
@@ -124,7 +124,75 @@ export function newId() {
   return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+// 날짜에 며칠 더하기. 864e5 를 곱하지 않고 달력으로 더해 서머타임에도 0시가 어긋나지 않는다
+export function addDays(t, n) { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); }
+
+// 첫 화면 출석부 칸: 이번 주 월~금 0시
+export function weekDays(now = Date.now()) {
+  const w = weekStart(now);
+  return [0, 1, 2, 3, 4].map(i => addDays(w, i));
+}
+
+// 이번 주 안에서 몇째 날인지(0 월 ~ 6 일). 이번 주 밖이면 -1
+export function dayOfWeek(t, now = Date.now()) {
+  const w = weekStart(now);
+  if (t < w || t >= addDays(w, 7)) return -1;
+  return (new Date(t).getDay() + 6) % 7;
+}
+
+// 최근 n주의 월요일 0시(오래된 주가 앞)
+export function weekStarts(n, now = Date.now()) {
+  const w = weekStart(now);
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) out.push(addDays(w, -7 * i));
+  return out;
+}
+
+// 학생 번호별 기록(시간순). 화면은 데이터가 바뀔 때 한 번만 만들어 두고 여러 번 꺼내 쓴다
+export function indexByStudent(records) {
+  const m = new Map();
+  for (const r of records) {
+    for (const no of r.nos) {
+      let list = m.get(no);
+      if (!list) m.set(no, list = []);
+      list.push(r);
+    }
+  }
+  for (const list of m.values()) list.sort((a, b) => a.at - b.at);
+  return m;
+}
+
+// 여러 기록을 칸 하나로 보일 때 쓰는 종류: 강점 > 일상 > 지도
+export function topKind(records) {
+  let best = '';
+  for (const r of records) {
+    if (r.kind === 'good') return 'good';
+    if (r.kind === 'plain') best = 'plain';
+    else if (!best) best = 'warn';
+  }
+  return best;
+}
+
+// 학생 방 날짜 줄: 오늘 · 어제 · '12월 17일 목요일'(올해가 아니면 연도도)
+export function dayLabel(t, now = Date.now()) {
+  const d = new Date(t), n = new Date(now);
+  if (sameDay(t, now)) return '오늘';
+  if (sameDay(t, addDays(now, -1))) return '어제';
+  const md = `${d.getMonth() + 1}월 ${d.getDate()}일 ${DAY[d.getDay()]}요일`;
+  return d.getFullYear() === n.getFullYear() ? md : `${d.getFullYear()}년 ${md}`;
+}
+
+// 첫 화면 머리: '12월 14일 ~ 18일', 달이 바뀌면 '11월 30일 ~ 12월 4일'
+export function weekRange(now = Date.now()) {
+  const a = new Date(weekStart(now)), b = new Date(addDays(weekStart(now), 4));
+  return a.getMonth() === b.getMonth()
+    ? `${a.getMonth() + 1}월 ${a.getDate()}일 ~ ${b.getDate()}일`
+    : `${a.getMonth() + 1}월 ${a.getDate()}일 ~ ${b.getMonth() + 1}월 ${b.getDate()}일`;
+}
+
 export function pad(n) { return String(n).padStart(2, '0'); }
+// 오전 9:05 · 오후 1:40
+export function fmtClock(t) { const d = new Date(t), h = d.getHours(); return `${h < 12 ? '오전' : '오후'} ${((h + 11) % 12) + 1}:${pad(d.getMinutes())}`; }
 export function fmtDay(t) { const d = new Date(t); return `${d.getMonth() + 1}. ${d.getDate()}. ${DAY[d.getDay()]}`; }
 export function fmtTime(t) { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 export function sameDay(a, b) { return new Date(a).toDateString() === new Date(b).toDateString(); }

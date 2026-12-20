@@ -1,9 +1,10 @@
 // 관찰일지: 앱 파일만 담아 두고 인터넷 없이 열리게 한다. 기록은 여기 담지 않는다.
 // 앱을 새로 올릴 때마다 이 이름을 올린다. 새 이름이면 모든 파일을 한꺼번에 새로 받는다
-const CACHE = 'observation-log-v2';
+const CACHE = 'observation-log-v4';
 const FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/store.js',
-  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+  'fonts/pl-400.woff2', 'fonts/pl-700.woff2', 'fonts/pl-800-num.woff2',
+  'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 // 새 판은 모든 파일을 받은 뒤에야 쓰기 시작한다(하나라도 실패하면 옛 판을 그대로 쓴다).
 // cache: 'reload' 로 브라우저가 들고 있던 옛 파일 대신 서버의 새 파일을 받는다

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   parseRoster, weekStart, homeSections, searchRoster, makeRecord,
   warnByHour, validData, countKinds, recordsOf, rosterText, sanitizeData, rosterChanges,
+  weekDays, dayOfWeek, weekStarts, indexByStudent, topKind, dayLabel, weekRange, fmtClock, addDays,
 } from '../js/logic.js';
 
 const at = (y, m, d, h = 9, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
@@ -34,7 +35,7 @@ test('주 시작은 월요일 0시, 일요일도 같은 주', () => {
   assert.equal(weekStart(at(2026, 12, 14, 0, 1)), at(2026, 12, 14, 0));
 });
 
-test('첫 화면: 좋음 · 그냥 없는 학생이 위, 지적만 있는 학생이 맨 앞', () => {
+test('첫 화면: 강점 · 일상 없는 학생이 위, 지도만 있는 학생이 맨 앞', () => {
   const roster = [1, 2, 3, 4].map(no => ({ no, name: 'n' + no }));
   const records = [
     rec(2, 'good', at(2026, 12, 15)),
@@ -68,7 +69,7 @@ test('기록 만들기: 빈 글 · 학생 없음 · 이상한 종류는 거절, 
   assert.deepEqual(r, { id: 'a', at: 5, edited: null, nos: [3, 5], text: '인사함', kind: 'good' });
 });
 
-test('시간대: 지적만 시간별로 세고 범위 밖은 따로', () => {
+test('시간대: 지도만 시간별로 세고 범위 밖은 따로', () => {
   const rs = [rec(1, 'warn', at(2026, 12, 15, 9)), rec(1, 'warn', at(2026, 12, 15, 9, 30)), rec(1, 'good', at(2026, 12, 15, 9)), rec(1, 'warn', at(2026, 12, 15, 20))];
   const { hours, counts, outside } = warnByHour(rs);
   assert.equal(counts[hours.indexOf(9)], 2);
@@ -116,4 +117,46 @@ test('명단 바꾸기: 같은 번호에 이름이 바뀌고 기록이 있으면
   const neu = [{ no: 1, name: '김민준' }, { no: 2, name: '김하늘' }, { no: 3, name: '이서윤' }];
   const recs = [rec(2, 'warn', SUN), rec(2, 'good', SUN), rec(1, 'good', SUN)];
   assert.deepEqual(rosterChanges(old, neu, recs), [{ no: 2, from: '이서윤', to: '김하늘', count: 2 }]);
+});
+
+test('출석부 칸: 이번 주 월~금, 요일 번호, 주 밖은 -1', () => {
+  const days = weekDays(SUN);
+  assert.equal(days.length, 5);
+  assert.equal(days[0], at(2026, 12, 14, 0));
+  assert.equal(days[4], at(2026, 12, 18, 0));
+  assert.equal(dayOfWeek(at(2026, 12, 16, 10), SUN), 2);
+  assert.equal(dayOfWeek(SUN, SUN), 6);
+  assert.equal(dayOfWeek(at(2026, 12, 13, 23), SUN), -1);
+  assert.equal(dayOfWeek(at(2026, 12, 21, 0), SUN), -1);
+});
+
+test('최근 4주 월요일과 날짜 더하기', () => {
+  assert.deepEqual(weekStarts(4, SUN), [at(2026, 11, 23, 0), at(2026, 11, 30, 0), at(2026, 12, 7, 0), at(2026, 12, 14, 0)]);
+  assert.equal(addDays(at(2026, 12, 31, 0), 1), at(2027, 1, 1, 0));
+});
+
+test('번호별 색인: 함께 쓴 기록은 두 학생 모두에게, 시간순', () => {
+  const a = rec([1, 2], 'good', at(2026, 12, 16), 'a'), b = rec(1, 'warn', at(2026, 12, 15), 'b');
+  const m = indexByStudent([a, b]);
+  assert.deepEqual(m.get(1).map(r => r.id), ['b', 'a']);
+  assert.deepEqual(m.get(2).map(r => r.id), ['a']);
+  assert.equal(m.get(3), undefined);
+});
+
+test('칸 하나의 종류: 강점 > 일상 > 지도, 없으면 빈 글', () => {
+  assert.equal(topKind([rec(1, 'warn', SUN), rec(1, 'plain', SUN)]), 'plain');
+  assert.equal(topKind([rec(1, 'warn', SUN), rec(1, 'good', SUN), rec(1, 'plain', SUN)]), 'good');
+  assert.equal(topKind([rec(1, 'warn', SUN)]), 'warn');
+  assert.equal(topKind([]), '');
+});
+
+test('날짜 이름: 오늘 · 어제 · 요일, 다른 해는 연도까지', () => {
+  assert.equal(dayLabel(at(2026, 12, 20, 8), SUN), '오늘');
+  assert.equal(dayLabel(at(2026, 12, 19, 23), SUN), '어제');
+  assert.equal(dayLabel(at(2026, 12, 17, 9), SUN), '12월 17일 목요일');
+  assert.equal(dayLabel(at(2025, 3, 3, 9), SUN), '2025년 3월 3일 월요일');
+  assert.equal(weekRange(SUN), '12월 14일 ~ 18일');
+  assert.equal(weekRange(at(2026, 12, 2)), '11월 30일 ~ 12월 4일');
+  assert.equal(fmtClock(at(2026, 12, 18, 13, 5)), '오후 1:05');
+  assert.equal(fmtClock(at(2026, 12, 18, 0, 30)), '오전 12:30');
 });
